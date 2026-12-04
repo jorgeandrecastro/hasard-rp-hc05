@@ -207,6 +207,15 @@ chip must be selected. Do not mix types from the two HALs in one application.
 | Rust edition | 2024 |
 | Standard library | Not required (`no_std`) |
 
+## Dev tools
+
+```bash
+cargo doc --no-deps --no-default-features --features "hal-hazard3,rp235xa" --target riscv32imac-unknown-none-elf
+cargo publish --dry-run
+cargo publish
+
+``
+
 ## License
 
 Licensed under either of [Apache License 2.0](LICENSE-APACHE) or
