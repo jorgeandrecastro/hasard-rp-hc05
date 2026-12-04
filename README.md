@@ -1,257 +1,122 @@
-[![crates.io](https://img.shields.io/crates/v/embassy-rp-hc05.svg)](https://crates.io/crates/embassy-rp-hc05)
-[![docs.rs](https://docs.rs/embassy-rp-hc05/badge.svg)](https://docs.rs/embassy-rp-hc05)
-[![License: GPL v2](https://img.shields.io/badge/License-GPL_v2-blue.svg)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
+[![crates.io](https://img.shields.io/crates/v/hazard3-rp-hc05.svg)](https://crates.io/crates/hazard3-rp-hc05)
+[![docs.rs](https://docs.rs/hazard3-rp-hc05/badge.svg)](https://docs.rs/hazard3-rp-hc05)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 
-# embassy-rp-hc05
+# hazard3-rp-hc05
 
-Wrapper async `no_std` minimaliste pour le module Bluetooth série **HC-05**,
-testé sur microcontrôleur **RP2040*, basé sur le framework [Embassy](https://embassy.dev).
+An async `no_std` UART driver for the **HC-05 Bluetooth Classic (SPP) module**.
+It provides a small, allocation-free API for sending and receiving text and
+integer values on RP235x Hazard3 RISC-V cores or with the upstream Embassy HAL
+on RP2040 and RP235x.
 
----
+The driver handles UART communication and can optionally read the HC-05
+`STATE` pin. It does not configure Bluetooth pairing, phone/PC settings, or
+the module's AT-command mode.
 
-## Update v0.2.0
+## At a glance
 
-- Remplacement des plages de compatibilité par des versions explicites afin d’assurer une meilleure stabilité et reproductibilité des builds.
+- Async UART reads and writes.
+- Line helpers using CRLF for output and LF-terminated input.
+- Allocation-free `i16`, `u16`, and `u32` decimal formatting.
+- Optional `STATE` pin connection status.
+- `no_std` and `unsafe`-free.
+- Select either the Hazard3 HAL or upstream Embassy.
 
-### Dépendances
+## Hardware
+
+Connect the HC-05 to the board's UART pins. Cross TX and RX, and share ground:
+
+```text
+RP2040 / RP235x                 HC-05
+----------------                -----
+UART TX (for example GP0)  ---> RXD
+UART RX (for example GP1)  <--- TXD
+3.3 V                      ---> VCC*
+GND                        ---> GND
+GPIO input (optional)      <--- STATE
+```
+
+`STATE` is high when the module reports an active Bluetooth connection. The
+driver returns `true` from `is_connected()` when no `STATE` pin was provided,
+because connection status cannot then be checked.
+
+> **Electrical note:** HC-05 carrier boards differ. Check the voltage
+> requirements of your exact module before connecting power or logic pins.
+> Configure the UART to the module's current data-mode baud rate (commonly
+> 9600 baud); AT mode may use a different baud rate.
+
+## Add the dependency
+
+### Hazard3 on RP2350 (default)
+
+The default features select the Hazard3 HAL and RP235xa:
 
 ```toml
 [dependencies]
-itoa = "1.0"
-[dependencies.embassy-rp]
-version = "0.10"
-features = ["unstable-pac"]
-
+hazard3-rp-hc05 = "0.2"
 ```
 
-## Description
+The application must also depend on and initialize the Hazard3 HAL and provide
+its executor, linker setup, and other runtime configuration. For RP235xb, use:
 
-Le **HC-05** est un module Bluetooth Classic (SPP: Serial Port Profile) qui expose
-une interface UART simple. Il permet de créer une liaison série sans fil entre votre
-microcontrôleur et un smartphone, PC ou autre appareil Bluetooth.
-
-Ce wrapper encapsule l'UART asynchrone d'Embassy et expose une API simple pour envoyer des données, détecter l'état de la connexion et recevoir des commandes via la fonction read_line. Fidèle à la philosophie de Rust, ce projet impose #![forbid(unsafe_code)] pour garantir une sécurité mémoire absolue.
-
----
-
-## Câblage
-
-Connexion minimale :
-
-```
-RP2040 / RP235x          HC-05
-────────────────          ─────
-TX  (ex: GP0)  ─────►  RX
-RX  (ex: GP1)  ◄─────  TX
-3.3V           ─────►  VCC  (certains modules acceptent 5V)
-GND            ─────►  GND
-GP2 (optionnel)◄─────  STATE  (HIGH = connecté)
-```
-
-> **Note :** La pin `STATE` est optionnelle mais recommandée pour détecter
-> si un appareil est effectivement connecté au HC-05.
-
----
-
-## Installation
-
-Ajoutez la dépendance dans votre `Cargo.toml` :
-
-**Pour le RP2040 feature par défaut**
-```toml
-[dependencies.embassy-rp-hc05]
-version = "0.2.0"
-```
-
-**Pour le RP235x**
 ```toml
 [dependencies]
-embassy-rp-hc05 = { version = "0.2.0", default-features = false, features = ["rp235x"] }
+hazard3-rp-hc05 = { version = "0.2", default-features = false, features = ["hal-hazard3", "rp235xb"] }
+embassy-rp = { package = "hazard3-rp", version = "0.2", features = ["rp235xb"] }
 ```
 
-> **Compatibilité :** Cette crate dépends de: `embassy-rp` la version ` `0.10.x+`.
+The HAL dependency is named `embassy-rp` above so application code can use the
+same import path for either backend. Follow the
+[Hazard3 Async guide](https://github.com/jorgeandrecastro/hazard3-async) for
+board startup and executor setup.
 
----
+### Upstream Embassy on RP2040
 
-## Features
+Disable the default Hazard3 feature and select the upstream HAL and chip in
+both dependencies:
 
-| Feature    | Description                                 | Par défaut |
-|------------|---------------------------------------------|------------|
-| `rp2040`   | Active le support RP2040                    | ✅ oui     |
-| `rp235x`   | Active le support RP235x                    | ❌ non     |
-
----
-
-## API
-
-### `BluetoothHandler::new(uart, state_pin) -> Self`
-
-Crée le wrapper en prenant possession de l'UART Embassy et d'une pin `STATE` optionnelle.
-
-```rust
-let mut bt = BluetoothHandler::new(uart, Some(state_input));
-// ou sans pin STATE :
-let mut bt = BluetoothHandler::new(uart, None);
+```toml
+[dependencies]
+hazard3-rp-hc05 = { version = "0.2", default-features = false, features = ["hal-upstream", "rp2040"] }
+embassy-rp = { version = "0.10", features = ["rp2040"] }
 ```
 
----
+For upstream Embassy on RP235xa or RP235xb, replace `rp2040` in both feature
+lists with `rp235xa` or `rp235xb`, respectively. Select exactly one HAL and one
+chip. The Hazard3 HAL supports RP235x only.
 
-### `fn is_connected(&self) -> bool`
+## Quick start
 
-Vérifie l'état physique de la connexion Bluetooth via la pin `STATE` du HC-05.
+Once your HAL has initialized an async UART at the HC-05's configured baud
+rate, create the driver and send a line:
 
-- Si la pin `STATE` est fournie : retourne `true` quand elle est `HIGH` (connexion active).
-- Si aucune pin n'est fournie : retourne toujours `true`.
+```rust,ignore
+use hazard3_rp_hc05::BluetoothHandler;
 
-```rust
-if bt.is_connected() {
-    // un appareil Bluetooth est connecté
-}
+let mut bluetooth = BluetoothHandler::new(uart, None);
+bluetooth.send_line("Hello from Rust!").await?;
 ```
 
----
+To monitor the hardware connection state, pass an input configured for the
+HC-05 `STATE` output instead of `None`.
 
-### `async fn send(&mut self, message: &str) -> Result<(), BluetoothError>`
+## Complete Embassy example
 
-Envoie une chaîne de caractères brute via UART (sans retour chariot).
+This example shows the full UART setup for an RP2040 Embassy application. It
+assumes the dependencies shown in [Upstream Embassy on RP2040](#upstream-embassy-on-rp2040)
+and that the project already has a working Embassy executor and panic handler.
+Connect the HC-05 to UART0 on GP0/GP1 and send `PING` followed by Enter from a
+Bluetooth serial-terminal app; the board replies with `PONG`.
 
-```rust
-bt.send("OK").await?;
-bt.send("Temperature:").await?;
-```
-
----
-
-### `async fn send_line(&mut self, message: &str) -> Result<(), BluetoothError>`
-
-Envoie un message **suivi de `\r\n`**. Pratique pour les terminaux série ou
-les parsers ligne-par-ligne côté récepteur.
-
-```rust
-bt.send_line("Bonjour depuis le microcontroleur!").await?;
-// envoie : "Bonjour depuis le microcontroleur!\r\n"
-```
-
----
-
-### `async fn send_i16(&mut self, val: i16) -> Result<(), BluetoothError>`
-
-Envoie un entier signé 16 bits converti en texte ASCII. Utilise [`itoa`](https://crates.io/crates/itoa) sans allocation.
-
-```rust
-bt.send_i16(-1234).await?;
-// envoie : "-1234"
-```
-
----
-
-### `async fn send_i16_line(&mut self, val: i16) -> Result<(), BluetoothError>`
-
-Envoie un entier `i16` suivi de `\r\n`.
-
-```rust
-bt.send_i16_line(-42).await?;
-// envoie : "-42\r\n"
-```
-
----
-
-### `async fn send_u16(&mut self, val: u16) -> Result<(), BluetoothError>`
-
-Envoie un entier non signé 16 bits converti en texte ASCII.
-Pratique pour transmettre des valeurs ADC brutes (0–4095 sur RP2040, 0–16383 sur RP235x).
-
-```rust
-bt.send_u16(3012).await?;
-// envoie : "3012"
-```
-
----
-
-### `async fn send_u16_line(&mut self, val: u16) -> Result<(), BluetoothError>`
-
-Envoie un entier `u16` suivi de `\r\n`.
-
-```rust
-bt.send_u16_line(4095).await?;
-// envoie : "4095\r\n"
-```
-
----
-
-### `async fn send_u32(&mut self, val: u32) -> Result<(), BluetoothError>`
-
-Envoie un entier non signé 32 bits converti en texte ASCII.
-
-```rust
-bt.send_u32(123456).await?;
-```
-
----
-
-### `async fn read(&mut self, buffer: &mut [u8]) -> Result<(), BluetoothError>`
-
-Lit des octets depuis l'UART dans le buffer fourni.
-Bloque jusqu'à ce que le buffer soit entièrement rempli.
-
-```rust
-let mut buf = [0u8; 32];
-bt.read(&mut buf).await?;
-// buf contient maintenant les données reçues
-```
-
----
-
-### `enum BluetoothError`
-
-```rust
-pub enum BluetoothError {
-    Uart(UartError),  // Erreur UART sous-jacente Embassy
-}
-```
-
-### `async fn read_line(&mut self, buf: &mut [u8]) -> Result<usize, BluetoothError>`
-Lit les données reçues via Bluetooth jusqu'à rencontrer un caractère de fin de ligne (\n) ou jusqu'à ce que le buffer soit plein. Cette méthode est asynchrone : elle suspend la tâche en cours sans bloquer le processeur tant que des données ne sont pas disponibles.
-
-Fonctionnement :
-
-Remplit le buffer fourni buf octet par octet.
-
-S'arrête dès qu'un \n (Line Feed) est détecté.
-
-Retourne le nombre d'octets réellement lus (usize).
-
-````rust
-let mut rx_buf = [0u8; 32];
-
-// Attend que l'utilisateur envoie une commande (ex: "ON\n")
-if let Ok(n) = bt.read_line(&mut rx_buf).await {
-    // n contient la longueur du message reçu
-    let message = core::str::from_utf8(&rx_buf[..n]).unwrap_or("");
-    
-    if message.contains("ON") {
-        // Faire quelque chose...
-    }
-}
-````
-Note technique : Si le buffer est plein avant d'avoir trouvé un \n, la fonction retourne la taille totale du buffer. Il est conseillé de vider ou d'analyser le buffer pour ne pas perdre le reste du message.
-
----
-
-## Utilisation complète
-
-```rust
+```rust,ignore
 #![no_std]
 #![no_main]
 
 use embassy_executor::Spawner;
 use embassy_rp::bind_interrupts;
-use embassy_rp::gpio::{Input, Pull};
-use embassy_rp::uart::{Config as UartConfig, InterruptHandler, Uart};
 use embassy_rp::peripherals::UART0;
-use embassy_time::{Duration, Timer};
-use embassy_rp_hc05::BluetoothHandler;
-use {panic_halt as _, embassy_rp as _};
+use embassy_rp::uart::{Config as UartConfig, InterruptHandler, Uart};
+use hazard3_rp_hc05::BluetoothHandler;
 
 bind_interrupts!(struct Irqs {
     UART0_IRQ => InterruptHandler<UART0>;
@@ -259,121 +124,90 @@ bind_interrupts!(struct Irqs {
 
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
-    let p = embassy_rp::init(Default::default());
+    let peripherals = embassy_rp::init(Default::default());
 
-    // Configuration UART — baudrate 9600 par défaut pour HC-05
     let mut uart_config = UartConfig::default();
-    uart_config.baudrate = 9600;
+    uart_config.baudrate = 9_600;
 
     let uart = Uart::new(
-        p.UART0,
-        p.PIN_0, // TX
-        p.PIN_1, // RX
+        peripherals.UART0,
+        peripherals.PIN_0, // UART TX -> HC-05 RXD
+        peripherals.PIN_1, // UART RX <- HC-05 TXD
         Irqs,
-        p.DMA_CH0,
-        p.DMA_CH1,
+        peripherals.DMA_CH0,
+        peripherals.DMA_CH1,
         uart_config,
     );
 
-    // Pin STATE optionnelle (HIGH = connexion active)
-    let state = Input::new(p.PIN_2, Pull::Down);
-
-    let mut bt = BluetoothHandler::new(uart, Some(state));
+    let mut bluetooth = BluetoothHandler::new(uart, None);
+    let mut buffer = [0_u8; 32];
 
     loop {
-        if bt.is_connected() {
-            bt.send_line("Microcontroleur connecte!").await.ok();
+        let length = bluetooth
+            .read_line(&mut buffer)
+            .await
+            .expect("HC-05 UART read failed");
+
+        if let Ok(command) = core::str::from_utf8(&buffer[..length]) {
+            if command == "PING\n" || command == "PING\r\n" {
+                bluetooth
+                    .send_line("PONG")
+                    .await
+                    .expect("HC-05 UART write failed");
+            }
         }
-        Timer::after(Duration::from_secs(1)).await;
     }
 }
 ```
 
----
+The sample uses `expect` to stop on a UART error; ensure the application
+provides a panic handler. Production firmware can instead report or recover
+from UART errors using its own logging and recovery strategy.
 
-## Exemple avec ADC envoi de valeur lumineuse via Bluetooth
+## API
 
-Combiné avec [`embassy-rp-gl5528`](https://crates.io/crates/embassy-rp-gl5528) :
+| Method | Behavior |
+|---|---|
+| `BluetoothHandler::new(uart, state_pin)` | Takes ownership of an async UART and an optional `STATE` input. |
+| `is_connected()` | Reads `STATE`, or returns `true` when the pin is absent. |
+| `send(message)` | Writes UTF-8 bytes without adding a line ending. |
+| `send_line(message)` | Writes UTF-8 bytes followed by `\r\n`. |
+| `send_i16(value)`, `send_u16(value)`, `send_u32(value)` | Writes a decimal integer without allocation. |
+| `send_i16_line(value)`, `send_u16_line(value)` | Writes a decimal integer followed by `\r\n`. |
+| `read(buffer)` | Waits until the buffer is completely filled or the UART reports an error. |
+| `read_line(buffer)` | Reads through `\n`, or until the buffer is full. The returned length includes `\n` when received. |
 
-```rust
-#![no_std]
-#![no_main]
+`read_line` does not discard the remainder of a line when the buffer fills.
+Use a sufficiently large buffer or consume the remaining bytes before reading
+the next command.
 
-use embassy_executor::Spawner;
-use embassy_rp::adc::{Adc, Channel, Config as AdcConfig, InterruptHandler as AdcIrq};
-use embassy_rp::bind_interrupts;
-use embassy_rp::uart::{Config as UartConfig, InterruptHandler as UartIrq, Uart};
-use embassy_rp::peripherals::{ADC, UART0};
-use embassy_time::{Duration, Timer};
-use embassy_rp_gl5528::Gl5528;
-use embassy_rp_hc05::BluetoothHandler;
-use {panic_halt as _, embassy_rp as _};
+All I/O methods return `Result<_, BluetoothError>`. The error currently wraps
+the UART error reported by the selected HAL.
 
-bind_interrupts!(struct Irqs {
-    ADC_IRQ_FIFO => AdcIrq;
-    UART0_IRQ    => UartIrq<UART0>;
-});
+## Features
 
-#[embassy_executor::main]
-async fn main(_spawner: Spawner) {
-    let p = embassy_rp::init(Default::default());
+| Feature | Purpose |
+|---|---|
+| `hal-hazard3` | Use the Hazard3 HAL (RP235x only). |
+| `hal-upstream` | Use upstream `embassy-rp`. |
+| `rp2040` | Select the RP2040 chip for upstream Embassy. |
+| `rp235xa` | Select the RP235xa chip. |
+| `rp235xb` | Select the RP235xb chip. |
+| `rp235x` | Alias for `rp235xa`. |
 
-    // ADC + capteur lumière
-    let adc = Adc::new(p.ADC, Irqs, AdcConfig::default());
-    let channel = Channel::new_pin(p.PIN_26, embassy_rp::gpio::Pull::None);
-    let mut sensor = Gl5528::new(adc, channel);
+The default features are `hal-hazard3` and `rp235xa`. Exactly one HAL and one
+chip must be selected. Do not mix types from the two HALs in one application.
 
-    // UART + Bluetooth
-    let mut uart_config = UartConfig::default();
-    uart_config.baudrate = 9600;
-    let uart = Uart::new(p.UART0, p.PIN_0, p.PIN_1, Irqs, p.DMA_CH0, p.DMA_CH1, uart_config);
-    let mut bt = BluetoothHandler::new(uart, None);
+## Compatibility
 
-    loop {
-        let raw = sensor.read_raw().await;
+| Component | Version / support |
+|---|---|
+| `hazard3-rp` | `0.2` (RP235x RISC-V) |
+| `embassy-rp` | `0.10` (RP2040 / RP235x) |
+| Rust edition | 2024 |
+| Standard library | Not required (`no_std`) |
 
-        bt.send("Lux:").await.ok();
-        bt.send_u16_line(raw).await.ok();
+## License
 
-        Timer::after(Duration::from_millis(500)).await;
-    }
-}
-```
-
----
-
-## Compatibilité
-
-| Dépendance   | Version       |
-|--------------|---------------|
-| `embassy-rp` | 0.10          |
-| `itoa`       | 1.0           |
-| Rust edition | 2024          |
-| `no_std`     | ✓             |
-
----
-
-## Historique et Compatibilité
-
-Il est recommandé d'utiliser la version **0.2.0 ou supérieure**.
-```
-[dependencies.embassy-rp]
-version = "0.10"
-features = ["unstable-pac"]
-
-[dependencies]
-itoa = "1.0"
-```
-
----
-
-## Licence
-
-Ce projet est distribué sous licence **GPL-2.0-or-later**.
-Voir le fichier [LICENSE](LICENSE) pour les détails complets.
-
----
-
-## 🦅 À propos
-
-Développé et testé par Jorge Andre Castro
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or
+[MIT License](LICENSE-MIT), at your option.

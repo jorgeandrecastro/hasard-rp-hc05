@@ -1,254 +1,174 @@
 // Copyright (C) 2026 Jorge Andre Castro
-// GPL-2.0-or-later
-//! # embassy-rp-hc05
+
+//! # hazard3-rp-hc05
 //!
-//! Wrapper async `no_std` pour le module Bluetooth **HC-05** testé sur
-//! microcontrôleur **RP2040** / **RP235x**, basé sur le framework [Embassy](https://embassy.dev).
+//! An async `no_std` UART driver for the **HC-05 Bluetooth Classic (SPP)
+//! module**. The crate provides the same API with either the Hazard3 HAL on
+//! RP235x RISC-V cores or the upstream Embassy HAL on RP2040/RP235x.
 //!
-//! ## Câblage minimal
+//! The driver sends and receives UART bytes, offers line-oriented helpers,
+//! formats common integer types without allocation, and can optionally read
+//! the HC-05 `STATE` pin to report its connection status. It does not configure
+//! Bluetooth pairing or the HC-05 AT-command interface.
 //!
-//! ```text
-//! RP2040          HC-05
-//! ──────          ─────
-//! TX (GP0)  ───►  RX
-//! RX (GP1)  ◄───  TX
-//! 3.3V      ───►  VCC  (ou 5V selon module)
-//! GND       ───►  GND
-//! GP2 (opt) ◄───  STATE  (HIGH = connecté)
-//! ```
+//! ## Feature selection
 //!
-//! ## Utilisation rapide
+//! The default features select `hal-hazard3` and `rp235xa`. Select exactly one
+//! HAL (`hal-hazard3` or `hal-upstream`) and one chip (`rp2040`, `rp235xa`, or
+//! `rp235xb`). Hazard3 supports RP235x only.
+//!
+//! ## Quick start
+//!
+//! Configure a UART with the same baud rate as the HC-05 (normally 9600 baud),
+//! then pass it to [`BluetoothHandler::new`]:
 //!
 //! ```rust,ignore
-//! let uart = Uart::new(p.UART0, p.PIN_0, p.PIN_1, Irqs, p.DMA_CH0, p.DMA_CH1, uart_config);
-//! let mut bt = BluetoothHandler::new(uart, None);
-//! bt.send_line("Hello!").await.unwrap();
+//! let mut bluetooth = BluetoothHandler::new(uart, None);
+//! bluetooth.send_line("Hello from Rust!").await?;
 //! ```
+//!
+//! Applications must provide the runtime, interrupt setup, linker script, and
+//! board-specific UART configuration required by the selected HAL.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
-use embassy_rp::gpio::Input;
-use embassy_rp::uart::{Async, Error as UartError, Uart};
+#[cfg(all(feature = "hal-hazard3", feature = "hal-upstream"))]
+compile_error!("Select exactly one HAL: hal-hazard3 or hal-upstream.");
+#[cfg(not(any(feature = "hal-hazard3", feature = "hal-upstream")))]
+compile_error!("Select a HAL: hal-hazard3 or hal-upstream.");
+#[cfg(all(feature = "hal-hazard3", feature = "rp2040"))]
+compile_error!("The Hazard3 HAL does not support RP2040.");
+#[cfg(not(any(feature = "rp2040", feature = "rp235xa", feature = "rp235xb")))]
+compile_error!("Select a chip: rp2040, rp235xa, or rp235xb.");
+#[cfg(any(
+    all(feature = "rp2040", feature = "rp235xa"),
+    all(feature = "rp2040", feature = "rp235xb"),
+    all(feature = "rp235xa", feature = "rp235xb")
+))]
+compile_error!("Select exactly one chip: rp2040, rp235xa, or rp235xb.");
 
-/// Erreurs possibles du wrapper HC-05.
+#[cfg(all(feature = "hal-upstream", not(feature = "hal-hazard3")))]
+use embassy_rp as selected_hal;
+#[cfg(feature = "hal-hazard3")]
+use hazard3_rp_backend as selected_hal;
+
+use selected_hal::gpio::Input;
+use selected_hal::uart::{Error as UartError, Uart};
+
+#[cfg(feature = "hal-hazard3")]
+use selected_hal::mode::Async;
+#[cfg(all(feature = "hal-upstream", not(feature = "hal-hazard3")))]
+use selected_hal::uart::Async;
+
+/// Errors returned by the HC-05 UART driver.
 #[derive(Debug)]
 pub enum BluetoothError {
-    /// Erreur UART sous-jacente propagée depuis Embassy.
+    /// An error reported by the selected HAL's UART.
     Uart(UartError),
 }
 
 impl From<UartError> for BluetoothError {
-    fn from(e: UartError) -> Self {
-        BluetoothError::Uart(e)
+    fn from(error: UartError) -> Self {
+        Self::Uart(error)
     }
 }
 
-/// Wrapper principal pour le module HC-05.
+/// Async UART driver for an HC-05 Bluetooth Classic module.
 ///
-/// Encapsule un [`Uart`] Embassy en mode asynchrone et, optionnellement,
-/// une pin `STATE` pour détecter la connexion Bluetooth active.
+/// The driver owns the UART and, optionally, an input connected to the
+/// module's `STATE` pin.
 pub struct BluetoothHandler<'d> {
     uart: Uart<'d, Async>,
     state_pin: Option<Input<'d>>,
 }
 
 impl<'d> BluetoothHandler<'d> {
-    /// Crée un nouveau `BluetoothHandler`.
+    /// Creates a driver from an asynchronously configured UART and optional
+    /// HC-05 `STATE` input.
     ///
-    /// # Arguments
-    ///
-    /// * `uart`      – Instance [`Uart`] Embassy configurée (baudrate 9600 par défaut pour HC-05).
-    /// * `state_pin` – Pin `STATE` du HC-05 (`Some(pin)`) ou `None` si non câblée.
-    ///
-    /// # Exemple
-    ///
-    /// ```rust,ignore
-    /// let mut bt = BluetoothHandler::new(uart, Some(state_input));
-    /// ```
+    /// Configure the UART to match the module's data-mode baud rate before
+    /// calling this method. Many HC-05 modules use 9600 baud by default.
     pub fn new(uart: Uart<'d, Async>, state_pin: Option<Input<'d>>) -> Self {
         Self { uart, state_pin }
     }
 
-    /// Retourne `true` si le HC-05 indique une connexion Bluetooth active.
+    /// Returns whether the HC-05 reports an active Bluetooth connection.
     ///
-    /// - Si la pin `STATE` est câblée : lit son état logique (`HIGH` = connecté).
-    /// - Si aucune pin n'est fournie : suppose toujours connecté (`true`).
-    ///
-    /// La pin `STATE` du HC-05 passe à `HIGH` (~3.3 V) quand un appareil
-    /// est appairé et connecté.
+    /// When a `STATE` input was supplied, its high level is treated as
+    /// connected. Without that pin, this method returns `true` because the
+    /// connection status cannot be observed.
     pub fn is_connected(&self) -> bool {
-        match &self.state_pin {
-            Some(pin) => pin.is_high(),
-            None => true,
-        }
+        self.state_pin.as_ref().map(Input::is_high).unwrap_or(true)
     }
 
-    /// Envoie une chaîne de caractères brute via UART.
-    ///
-    /// # Erreurs
-    ///
-    /// Retourne [`BluetoothError::Uart`] en cas d'échec de transmission.
-    ///
-    /// # Exemple
-    ///
-    /// ```rust,ignore
-    /// bt.send("OK").await?;
-    /// ```
+    /// Writes a UTF-8 message to the UART without adding a line ending.
     pub async fn send(&mut self, message: &str) -> Result<(), BluetoothError> {
-        self.uart
-            .write(message.as_bytes())
-            .await
-            .map_err(BluetoothError::Uart)
+        self.uart.write(message.as_bytes()).await?;
+        Ok(())
     }
 
-    /// Envoie un entier signé 16 bits (`i16`) converti en texte ASCII.
-    ///
-    /// Utilise [`itoa`] pour la conversion sans allocation.
-    ///
-    /// # Exemple
-    ///
-    /// ```rust,ignore
-    /// bt.send_i16(-1234).await?;  // envoie "-1234"
-    /// ```
-    pub async fn send_i16(&mut self, val: i16) -> Result<(), BluetoothError> {
-        let mut buffer = itoa::Buffer::new();
-        let text = buffer.format(val);
-        self.send(text).await
-    }
-
-    /// Envoie un entier non signé 16 bits (`u16`) converti en texte ASCII.
-    ///
-    /// Pratique pour envoyer des valeurs ADC brutes (0–4095 ou 0–16383).
-    ///
-    /// # Exemple
-    ///
-    /// ```rust,ignore
-    /// bt.send_u16(3012).await?;  // envoie "3012"
-    /// ```
-    pub async fn send_u16(&mut self, val: u16) -> Result<(), BluetoothError> {
-        let mut buffer = itoa::Buffer::new();
-        let text = buffer.format(val);
-        self.send(text).await
-    }
-
-    /// Envoie un entier non signé 32 bits (`u32`) converti en texte ASCII.
-    ///
-    /// # Exemple
-    ///
-    /// ```rust,ignore
-    /// bt.send_u32(123456).await?;
-    /// ```
-    pub async fn send_u32(&mut self, val: u32) -> Result<(), BluetoothError> {
-        let mut buffer = itoa::Buffer::new();
-        let text = buffer.format(val);
-        self.send(text).await
-    }
-
-    /// Envoie un message suivi d'un retour chariot `\r\n`.
-    ///
-    /// Equivalent à [`send`](Self::send) + `"\r\n"`. Utile pour les
-    /// terminaux série ou les parsers ligne-par-ligne côté récepteur.
-    ///
-    /// # Exemple
-    ///
-    /// ```rust,ignore
-    /// bt.send_line("Bonjour").await?;  // envoie "Bonjour\r\n"
-    /// ```
+    /// Writes a UTF-8 message followed by `\r\n`.
     pub async fn send_line(&mut self, message: &str) -> Result<(), BluetoothError> {
         self.send(message).await?;
         self.send("\r\n").await
     }
 
-    /// Envoie un entier `i16` suivi d'un retour chariot `\r\n`.
-    ///
-    /// # Exemple
-    ///
-    /// ```rust,ignore
-    /// bt.send_i16_line(-42).await?;  // envoie "-42\r\n"
-    /// ```
-    pub async fn send_i16_line(&mut self, val: i16) -> Result<(), BluetoothError> {
-        self.send_i16(val).await?;
+    /// Writes a signed 16-bit integer as decimal ASCII without allocation.
+    pub async fn send_i16(&mut self, value: i16) -> Result<(), BluetoothError> {
+        let mut buffer = itoa::Buffer::new();
+        self.send(buffer.format(value)).await
+    }
+
+    /// Writes a signed 16-bit integer as decimal ASCII followed by `\r\n`.
+    pub async fn send_i16_line(&mut self, value: i16) -> Result<(), BluetoothError> {
+        self.send_i16(value).await?;
         self.send("\r\n").await
     }
 
-    /// Envoie un entier `u16` suivi d'un retour chariot `\r\n`.
-    ///
-    /// # Exemple
-    ///
-    /// ```rust,ignore
-    /// bt.send_u16_line(4095).await?;  // envoie "4095\r\n"
-    /// ```
-    pub async fn send_u16_line(&mut self, val: u16) -> Result<(), BluetoothError> {
-        self.send_u16(val).await?;
+    /// Writes an unsigned 16-bit integer as decimal ASCII without allocation.
+    pub async fn send_u16(&mut self, value: u16) -> Result<(), BluetoothError> {
+        let mut buffer = itoa::Buffer::new();
+        self.send(buffer.format(value)).await
+    }
+
+    /// Writes an unsigned 16-bit integer as decimal ASCII followed by `\r\n`.
+    pub async fn send_u16_line(&mut self, value: u16) -> Result<(), BluetoothError> {
+        self.send_u16(value).await?;
         self.send("\r\n").await
     }
 
-    /// Lit des octets depuis l'UART dans le buffer fourni.
+    /// Writes an unsigned 32-bit integer as decimal ASCII without allocation.
+    pub async fn send_u32(&mut self, value: u32) -> Result<(), BluetoothError> {
+        let mut buffer = itoa::Buffer::new();
+        self.send(buffer.format(value)).await
+    }
+
+    /// Reads exactly `buffer.len()` bytes from the UART.
     ///
-    /// Bloque jusqu'à ce que le buffer soit rempli ou qu'une erreur survienne.
-    ///
-    /// # Exemple
-    ///
-    /// ```rust,ignore
-    /// let mut buf = [0u8; 32];
-    /// bt.read(&mut buf).await?;
-    /// ```
+    /// This method waits until the buffer is full or the UART reports an
+    /// error. For newline-terminated input, use [`read_line`](Self::read_line).
     pub async fn read(&mut self, buffer: &mut [u8]) -> Result<(), BluetoothError> {
-        self.uart
-            .read(buffer)
-            .await
-            .map_err(BluetoothError::Uart)
+        self.uart.read(buffer).await?;
+        Ok(())
     }
 
-    
-    /// Lit une ligne complète depuis le module Bluetooth.
+    /// Reads bytes until a line feed (`\n`) is received or `buffer` is full.
     ///
-    /// Cette méthode remplit le buffer fourni octet par octet jusqu'à ce que :
-    /// 1. Le caractère de saut de ligne `\n` (LF) soit détecté.
-    /// 2. Le buffer soit entièrement rempli (pour éviter tout débordement).
-    ///
-    /// # Fonctionnement asynchrone
-    /// 
-    /// Contrairement à `read`, cette méthode est réactive : elle retourne dès que la 
-    /// phrase est terminée, même si le buffer est beaucoup plus grand que le message.
-    ///
-    /// # Arguments
-    ///
-    /// * `buf` Un buffer mutable pour stocker la ligne reçue.
-    ///
-    /// # Retour
-    ///
-    /// Retourne `Ok(usize)` représentant le nombre d'octets réellement écrits dans 
-    /// le buffer (incluant le caractère `\n` s'il a été trouvé).
-    ///
-    /// # Exemple
-    ///
-    /// ```rust,ignore
-    /// let mut command_buf = [0u8; 64];
-    /// if let Ok(len) = bt.read_line(&mut command_buf).await {
-    ///     let command = core::str::from_utf8(&command_buf[..len]).unwrap_or("");
-    ///     if command.contains("START") {
-    ///         // Activer le système...
-    ///     }
-    /// }
-    /// ```
-    pub async fn read_line(&mut self, buf: &mut [u8]) -> Result<usize, BluetoothError> {
-        let mut i = 0;
-        while i < buf.len() {
-            let mut byte = [0u8; 1];
-            // On utilise l'opérateur '?' pour propager l'erreur UART si elle survient
-            self.uart.read(&mut byte).await?; 
-            
-            buf[i] = byte[0];
-            
-            // Détection du caractère de fin de ligne (Line Feed)
+    /// The returned length includes the line feed when one was received. If
+    /// the buffer fills first, the full buffer length is returned and the
+    /// remainder of the line is left in the UART.
+    pub async fn read_line(&mut self, buffer: &mut [u8]) -> Result<usize, BluetoothError> {
+        for index in 0..buffer.len() {
+            let mut byte = [0_u8; 1];
+            self.uart.read(&mut byte).await?;
+            buffer[index] = byte[0];
+
             if byte[0] == b'\n' {
-                return Ok(i + 1);
+                return Ok(index + 1);
             }
-            i += 1;
         }
-        // Retourne la taille remplie si le buffer est plein avant d'avoir trouvé '\n'
-        Ok(i)
+
+        Ok(buffer.len())
     }
 }

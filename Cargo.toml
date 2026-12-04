@@ -1,6 +1,6 @@
 [package]
 edition = "2024"
-name = "embassy-rp-hc05"
+name = "hazard3-rp-hc05"
 version = "0.2.0"
 authors = ["Jorge Andre Castro <georgeandrec@gmail.com>"]
 build = false
@@ -9,11 +9,11 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Wrapper async no_std pour le module Bluetooth HC-05 (RP2040/RP235x)."
-documentation = "https://docs.rs/embassy-rp-hc05"
+description = "Async no_std HC-05 Bluetooth UART driver for Hazard3, with optional upstream Embassy support."
+documentation = "https://docs.rs/hazard3-rp-hc05"
 readme = "README.md"
 keywords = [
-    "embassy",
+    "hazard3",
     "hc05",
     "bluetooth",
     "uart",
@@ -24,24 +24,32 @@ categories = [
     "no-std",
     "hardware-support",
 ]
-license = "GPL-2.0-or-later"
-repository = "https://github.com/jorgeandrecastro/embassy-rp-hc05"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/jorgeandrecastro/hazard3-rp-hc05"
+
+[package.metadata.docs.rs]
+default-target = "riscv32imac-unknown-none-elf"
+targets = ["riscv32imac-unknown-none-elf"]
+no-default-features = true
+features = ["hal-hazard3", "rp235xa"]
 
 [lib]
-name = "embassy_rp_hc05"
+name = "hazard3_rp_hc05"
 path = "src/lib.rs"
 
-[dependencies.embassy-rp]
-version = "0.10"
-features = ["unstable-pac"]
-
 [dependencies]
+hazard3-rp-backend = { package = "hazard3-rp", version = "0.2", optional = true }
+embassy-rp = { version = "0.10", optional = true }
 itoa = "1.0"
 
 [features]
-default = ["rp2040"]
-rp2040 = ["embassy-rp/rp2040"]
-rp235x = ["embassy-rp/rp235xa"]
+default = ["hal-hazard3", "rp235xa"]
+hal-hazard3 = ["dep:hazard3-rp-backend"]
+hal-upstream = ["dep:embassy-rp"]
+rp2040 = ["embassy-rp?/rp2040"]
+rp235xa = ["hazard3-rp-backend?/rp235xa", "embassy-rp?/rp235xa"]
+rp235xb = ["hazard3-rp-backend?/rp235xb", "embassy-rp?/rp235xb"]
+rp235x = ["rp235xa"]
 
 [profile.release]
 opt-level = "z"
