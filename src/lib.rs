@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Jorge Andre Castro
 
-//! # hazard3-rp-hc05
+//! # hasard-rp-hc05
 //!
 //! An async `no_std` UART driver for the **HC-05 Bluetooth Classic (SPP)
-//! module**. The crate provides the same API with either the Hazard3 HAL on
+//! module**. The crate provides the same API with either the Hasard HAL on
 //! RP235x RISC-V cores or the upstream Embassy HAL on RP2040/RP235x.
 //!
 //! The driver sends and receives UART bytes, offers line-oriented helpers,
@@ -13,9 +13,9 @@
 //!
 //! ## Feature selection
 //!
-//! The default features select `hal-hazard3` and `rp235xa`. Select exactly one
-//! HAL (`hal-hazard3` or `hal-upstream`) and one chip (`rp2040`, `rp235xa`, or
-//! `rp235xb`). Hazard3 supports RP235x only.
+//! The default features select `hal-hasard` and `rp235xa`. Select exactly one
+//! HAL (`hal-hasard` or `hal-upstream`) and one chip (`rp2040`, `rp235xa`, or
+//! `rp235xb`). Hasard supports RP235x only.
 //!
 //! ## Quick start
 //!
@@ -33,12 +33,12 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-#[cfg(all(feature = "hal-hazard3", feature = "hal-upstream"))]
-compile_error!("Select exactly one HAL: hal-hazard3 or hal-upstream.");
-#[cfg(not(any(feature = "hal-hazard3", feature = "hal-upstream")))]
-compile_error!("Select a HAL: hal-hazard3 or hal-upstream.");
-#[cfg(all(feature = "hal-hazard3", feature = "rp2040"))]
-compile_error!("The Hazard3 HAL does not support RP2040.");
+#[cfg(all(feature = "hal-hasard", feature = "hal-upstream"))]
+compile_error!("Select exactly one HAL: hal-hasard or hal-upstream.");
+#[cfg(not(any(feature = "hal-hasard", feature = "hal-upstream")))]
+compile_error!("Select a HAL: hal-hasard or hal-upstream.");
+#[cfg(all(feature = "hal-hasard", feature = "rp2040"))]
+compile_error!("The Hasard HAL does not support RP2040.");
 #[cfg(not(any(feature = "rp2040", feature = "rp235xa", feature = "rp235xb")))]
 compile_error!("Select a chip: rp2040, rp235xa, or rp235xb.");
 #[cfg(any(
@@ -48,17 +48,17 @@ compile_error!("Select a chip: rp2040, rp235xa, or rp235xb.");
 ))]
 compile_error!("Select exactly one chip: rp2040, rp235xa, or rp235xb.");
 
-#[cfg(all(feature = "hal-upstream", not(feature = "hal-hazard3")))]
+#[cfg(all(feature = "hal-upstream", not(feature = "hal-hasard")))]
 use embassy_rp as selected_hal;
-#[cfg(feature = "hal-hazard3")]
-use hazard3_rp_backend as selected_hal;
+#[cfg(feature = "hal-hasard")]
+use hasard_rp_backend as selected_hal;
 
 use selected_hal::gpio::Input;
 use selected_hal::uart::{Error as UartError, Uart};
 
-#[cfg(feature = "hal-hazard3")]
+#[cfg(feature = "hal-hasard")]
 use selected_hal::mode::Async;
-#[cfg(all(feature = "hal-upstream", not(feature = "hal-hazard3")))]
+#[cfg(all(feature = "hal-upstream", not(feature = "hal-hasard")))]
 use selected_hal::uart::Async;
 
 /// Errors returned by the HC-05 UART driver.

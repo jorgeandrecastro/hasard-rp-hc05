@@ -1,12 +1,12 @@
-[![crates.io](https://img.shields.io/crates/v/hazard3-rp-hc05.svg)](https://crates.io/crates/hazard3-rp-hc05)
-[![docs.rs](https://docs.rs/hazard3-rp-hc05/badge.svg)](https://docs.rs/hazard3-rp-hc05)
+[![crates.io](https://img.shields.io/crates/v/hasard-rp-hc05.svg)](https://crates.io/crates/hasard-rp-hc05)
+[![docs.rs](https://docs.rs/hasard-rp-hc05/badge.svg)](https://docs.rs/hasard-rp-hc05)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 
-# hazard3-rp-hc05
+# hasard-rp-hc05
 
 An async `no_std` UART driver for the **HC-05 Bluetooth Classic (SPP) module**.
 It provides a small, allocation-free API for sending and receiving text and
-integer values on RP235x Hazard3 RISC-V cores or with the upstream Embassy HAL
+integer values on RP235x Hasard RISC-V cores or with the upstream Embassy HAL
 on RP2040 and RP235x.
 
 The driver handles UART communication and can optionally read the HC-05
@@ -20,7 +20,7 @@ the module's AT-command mode.
 - Allocation-free `i16`, `u16`, and `u32` decimal formatting.
 - Optional `STATE` pin connection status.
 - `no_std` and `unsafe`-free.
-- Select either the Hazard3 HAL or upstream Embassy.
+- Select either the Hasard HAL or upstream Embassy.
 
 ## Hardware
 
@@ -47,43 +47,43 @@ because connection status cannot then be checked.
 
 ## Add the dependency
 
-### Hazard3 on RP2350 (default)
+### Hasard on RP2350 (default)
 
-The default features select the Hazard3 HAL and RP235xa:
+The default features select the Hasard HAL and RP235xa:
 
 ```toml
 [dependencies]
-hazard3-rp-hc05 = "0.2"
+hasard-rp-hc05 = "0.2"
 ```
 
-The application must also depend on and initialize the Hazard3 HAL and provide
+The application must also depend on and initialize the Hasard HAL and provide
 its executor, linker setup, and other runtime configuration. For RP235xb, use:
 
 ```toml
 [dependencies]
-hazard3-rp-hc05 = { version = "0.2", default-features = false, features = ["hal-hazard3", "rp235xb"] }
-embassy-rp = { package = "hazard3-rp", version = "0.2", features = ["rp235xb"] }
+hasard-rp-hc05 = { version = "0.9", default-features = false, features = ["hal-hasard", "rp235xb"] }
+embassy-rp = { package = "hasard-rp", version = "0.2", features = ["rp235xb"] }
 ```
 
 The HAL dependency is named `embassy-rp` above so application code can use the
 same import path for either backend. Follow the
-[Hazard3 Async guide](https://github.com/jorgeandrecastro/hazard3-async) for
+[Hasard Async guide](https://github.com/jorgeandrecastro/hasard-async) for
 board startup and executor setup.
 
 ### Upstream Embassy on RP2040
 
-Disable the default Hazard3 feature and select the upstream HAL and chip in
+Disable the default Hasard feature and select the upstream HAL and chip in
 both dependencies:
 
 ```toml
 [dependencies]
-hazard3-rp-hc05 = { version = "0.2", default-features = false, features = ["hal-upstream", "rp2040"] }
+hasard-rp-hc05 = { version = "0.2", default-features = false, features = ["hal-upstream", "rp2040"] }
 embassy-rp = { version = "0.10", features = ["rp2040"] }
 ```
 
 For upstream Embassy on RP235xa or RP235xb, replace `rp2040` in both feature
 lists with `rp235xa` or `rp235xb`, respectively. Select exactly one HAL and one
-chip. The Hazard3 HAL supports RP235x only.
+chip. The Hasard HAL supports RP235x only.
 
 ## Quick start
 
@@ -91,7 +91,7 @@ Once your HAL has initialized an async UART at the HC-05's configured baud
 rate, create the driver and send a line:
 
 ```rust,ignore
-use hazard3_rp_hc05::BluetoothHandler;
+use hasard_rp_hc05::BluetoothHandler;
 
 let mut bluetooth = BluetoothHandler::new(uart, None);
 bluetooth.send_line("Hello from Rust!").await?;
@@ -116,7 +116,7 @@ use embassy_executor::Spawner;
 use embassy_rp::bind_interrupts;
 use embassy_rp::peripherals::UART0;
 use embassy_rp::uart::{Config as UartConfig, InterruptHandler, Uart};
-use hazard3_rp_hc05::BluetoothHandler;
+use hasard_rp_hc05::BluetoothHandler;
 
 bind_interrupts!(struct Irqs {
     UART0_IRQ => InterruptHandler<UART0>;
@@ -188,21 +188,21 @@ the UART error reported by the selected HAL.
 
 | Feature | Purpose |
 |---|---|
-| `hal-hazard3` | Use the Hazard3 HAL (RP235x only). |
+| `hal-hasard` | Use the Hasard HAL (RP235x only). |
 | `hal-upstream` | Use upstream `embassy-rp`. |
 | `rp2040` | Select the RP2040 chip for upstream Embassy. |
 | `rp235xa` | Select the RP235xa chip. |
 | `rp235xb` | Select the RP235xb chip. |
 | `rp235x` | Alias for `rp235xa`. |
 
-The default features are `hal-hazard3` and `rp235xa`. Exactly one HAL and one
+The default features are `hal-hasard` and `rp235xa`. Exactly one HAL and one
 chip must be selected. Do not mix types from the two HALs in one application.
 
 ## Compatibility
 
 | Component | Version / support |
 |---|---|
-| `hazard3-rp` | `0.2` (RP235x RISC-V) |
+| `hasard-rp` | `0.2` (RP235x RISC-V) |
 | `embassy-rp` | `0.10` (RP2040 / RP235x) |
 | Rust edition | 2024 |
 | Standard library | Not required (`no_std`) |
@@ -210,7 +210,7 @@ chip must be selected. Do not mix types from the two HALs in one application.
 ## Dev tools
 
 ```bash
-cargo doc --no-deps --no-default-features --features "hal-hazard3,rp235xa" --target riscv32imac-unknown-none-elf
+cargo doc --no-deps --no-default-features --features "hal-hasard,rp235xa" --target riscv32imac-unknown-none-elf
 cargo publish --dry-run
 cargo publish
 

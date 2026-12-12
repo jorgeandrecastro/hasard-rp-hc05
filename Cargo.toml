@@ -1,6 +1,6 @@
 [package]
 edition = "2024"
-name = "hazard3-rp-hc05"
+name = "hasard-rp-hc05"
 version = "0.2.0"
 authors = ["Jorge Andre Castro <georgeandrec@gmail.com>"]
 build = false
@@ -9,11 +9,11 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Async no_std HC-05 Bluetooth UART driver for Hazard3, with optional upstream Embassy support."
-documentation = "https://docs.rs/hazard3-rp-hc05"
+description = "Async no_std HC-05 Bluetooth UART driver for Riscv targets, with optional upstream Embassy support."
+documentation = "https://docs.rs/hasard-rp-hc05"
 readme = "README.md"
 keywords = [
-    "hazard3",
+    "hasard",
     "hc05",
     "bluetooth",
     "uart",
@@ -25,30 +25,30 @@ categories = [
     "hardware-support",
 ]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/jorgeandrecastro/hazard3-rp-hc05"
+repository = "https://github.com/jorgeandrecastro/hasard-rp-hc05"
 
 [package.metadata.docs.rs]
 default-target = "riscv32imac-unknown-none-elf"
 targets = ["riscv32imac-unknown-none-elf"]
 no-default-features = true
-features = ["hal-hazard3", "rp235xa"]
+features = ["hal-hasard", "rp235xa"]
 
 [lib]
-name = "hazard3_rp_hc05"
+name = "hasard_rp_hc05"
 path = "src/lib.rs"
 
 [dependencies]
-hazard3-rp-backend = { package = "hazard3-rp", version = "0.2", optional = true }
+hasard-rp-backend = { package = "hasard-rp", version = "0.9", optional = true }
 embassy-rp = { version = "0.10", optional = true }
 itoa = "1.0"
 
 [features]
-default = ["hal-hazard3", "rp235xa"]
-hal-hazard3 = ["dep:hazard3-rp-backend"]
+default = ["hal-hasard", "rp235xa"]
+hal-hasard = ["dep:hasard-rp-backend"]
 hal-upstream = ["dep:embassy-rp"]
 rp2040 = ["embassy-rp?/rp2040"]
-rp235xa = ["hazard3-rp-backend?/rp235xa", "embassy-rp?/rp235xa"]
-rp235xb = ["hazard3-rp-backend?/rp235xb", "embassy-rp?/rp235xb"]
+rp235xa = ["hasard-rp-backend?/rp235xa", "embassy-rp?/rp235xa"]
+rp235xb = ["hasard-rp-backend?/rp235xb", "embassy-rp?/rp235xb"]
 rp235x = ["rp235xa"]
 
 [profile.release]
