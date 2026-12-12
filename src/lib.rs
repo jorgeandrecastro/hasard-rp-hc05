@@ -3,8 +3,7 @@
 //! # hasard-rp-hc05
 //!
 //! An async `no_std` UART driver for the **HC-05 Bluetooth Classic (SPP)
-//! module**. The crate provides the same API with either the Hasard HAL on
-//! RP235x RISC-V cores or the upstream Embassy HAL on RP2040/RP235x.
+//! module**, on RP235x Hasard RISC-V cores.
 //!
 //! The driver sends and receives UART bytes, offers line-oriented helpers,
 //! formats common integer types without allocation, and can optionally read
@@ -13,9 +12,8 @@
 //!
 //! ## Feature selection
 //!
-//! The default features select `hal-hasard` and `rp235xa`. Select exactly one
-//! HAL (`hal-hasard` or `hal-upstream`) and one chip (`rp2040`, `rp235xa`, or
-//! `rp235xb`). Hasard supports RP235x only.
+//! The default feature selects `rp235xa`. Select exactly one chip:
+//! `rp235xa` or `rp235xb`.
 //!
 //! ## Quick start
 //!
@@ -28,43 +26,24 @@
 //! ```
 //!
 //! Applications must provide the runtime, interrupt setup, linker script, and
-//! board-specific UART configuration required by the selected HAL.
+//! board-specific UART configuration required by `hasard-rp`.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
-#[cfg(all(feature = "hal-hasard", feature = "hal-upstream"))]
-compile_error!("Select exactly one HAL: hal-hasard or hal-upstream.");
-#[cfg(not(any(feature = "hal-hasard", feature = "hal-upstream")))]
-compile_error!("Select a HAL: hal-hasard or hal-upstream.");
-#[cfg(all(feature = "hal-hasard", feature = "rp2040"))]
-compile_error!("The Hasard HAL does not support RP2040.");
-#[cfg(not(any(feature = "rp2040", feature = "rp235xa", feature = "rp235xb")))]
-compile_error!("Select a chip: rp2040, rp235xa, or rp235xb.");
-#[cfg(any(
-    all(feature = "rp2040", feature = "rp235xa"),
-    all(feature = "rp2040", feature = "rp235xb"),
-    all(feature = "rp235xa", feature = "rp235xb")
-))]
-compile_error!("Select exactly one chip: rp2040, rp235xa, or rp235xb.");
+#[cfg(not(any(feature = "rp235xa", feature = "rp235xb")))]
+compile_error!("Select a chip: rp235xa or rp235xb.");
+#[cfg(all(feature = "rp235xa", feature = "rp235xb"))]
+compile_error!("Select exactly one chip: rp235xa or rp235xb.");
 
-#[cfg(all(feature = "hal-upstream", not(feature = "hal-hasard")))]
-use embassy_rp as selected_hal;
-#[cfg(feature = "hal-hasard")]
-use hasard_rp_backend as selected_hal;
-
-use selected_hal::gpio::Input;
-use selected_hal::uart::{Error as UartError, Uart};
-
-#[cfg(feature = "hal-hasard")]
-use selected_hal::mode::Async;
-#[cfg(all(feature = "hal-upstream", not(feature = "hal-hasard")))]
-use selected_hal::uart::Async;
+use hasard_rp::gpio::Input;
+use hasard_rp::mode::Async;
+use hasard_rp::uart::{Error as UartError, Uart};
 
 /// Errors returned by the HC-05 UART driver.
 #[derive(Debug)]
 pub enum BluetoothError {
-    /// An error reported by the selected HAL's UART.
+    /// An error reported by the Hasard UART.
     Uart(UartError),
 }
 

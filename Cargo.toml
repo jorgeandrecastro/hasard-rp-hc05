@@ -1,7 +1,7 @@
 [package]
 edition = "2024"
 name = "hasard-rp-hc05"
-version = "0.2.0"
+version = "0.3.0"
 authors = ["Jorge Andre Castro <georgeandrec@gmail.com>"]
 build = false
 autolib = false
@@ -9,7 +9,7 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Async no_std HC-05 Bluetooth UART driver for Riscv targets, with optional upstream Embassy support."
+description = "Async no_std HC-05 Bluetooth UART driver for RP235x Hasard RISC-V cores."
 documentation = "https://docs.rs/hasard-rp-hc05"
 readme = "README.md"
 keywords = [
@@ -31,24 +31,20 @@ repository = "https://github.com/jorgeandrecastro/hasard-rp-hc05"
 default-target = "riscv32imac-unknown-none-elf"
 targets = ["riscv32imac-unknown-none-elf"]
 no-default-features = true
-features = ["hal-hasard", "rp235xa"]
+features = ["rp235xa"]
 
 [lib]
 name = "hasard_rp_hc05"
 path = "src/lib.rs"
 
 [dependencies]
-hasard-rp-backend = { package = "hasard-rp", version = "0.9", optional = true }
-embassy-rp = { version = "0.10", optional = true }
+hasard-rp = "0.9"
 itoa = "1.0"
 
 [features]
-default = ["hal-hasard", "rp235xa"]
-hal-hasard = ["dep:hasard-rp-backend"]
-hal-upstream = ["dep:embassy-rp"]
-rp2040 = ["embassy-rp?/rp2040"]
-rp235xa = ["hasard-rp-backend?/rp235xa", "embassy-rp?/rp235xa"]
-rp235xb = ["hasard-rp-backend?/rp235xb", "embassy-rp?/rp235xb"]
+default = ["rp235xa"]
+rp235xa = ["hasard-rp/rp235xa"]
+rp235xb = ["hasard-rp/rp235xb"]
 rp235x = ["rp235xa"]
 
 [profile.release]

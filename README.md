@@ -6,8 +6,7 @@
 
 An async `no_std` UART driver for the **HC-05 Bluetooth Classic (SPP) module**.
 It provides a small, allocation-free API for sending and receiving text and
-integer values on RP235x Hasard RISC-V cores or with the upstream Embassy HAL
-on RP2040 and RP235x.
+integer values on RP235x Hasard RISC-V cores.
 
 The driver handles UART communication and can optionally read the HC-05
 `STATE` pin. It does not configure Bluetooth pairing, phone/PC settings, or
@@ -20,14 +19,14 @@ the module's AT-command mode.
 - Allocation-free `i16`, `u16`, and `u32` decimal formatting.
 - Optional `STATE` pin connection status.
 - `no_std` and `unsafe`-free.
-- Select either the Hasard HAL or upstream Embassy.
+- Hasard HAL only (`hasard-rp`, RP235x RISC-V).
 
 ## Hardware
 
 Connect the HC-05 to the board's UART pins. Cross TX and RX, and share ground:
 
 ```text
-RP2040 / RP235x                 HC-05
+RP235x                        HC-05
 ----------------                -----
 UART TX (for example GP0)  ---> RXD
 UART RX (for example GP1)  <--- TXD
@@ -49,45 +48,29 @@ because connection status cannot then be checked.
 
 ### Hasard on RP2350 (default)
 
-The default features select the Hasard HAL and RP235xa:
+The default feature selects RP235xa:
 
 ```toml
 [dependencies]
-hasard-rp-hc05 = "0.2"
+hasard-rp-hc05 = "0.3"
 ```
 
-The application must also depend on and initialize the Hasard HAL and provide
+The application must also depend on and initialize `hasard-rp` and provide
 its executor, linker setup, and other runtime configuration. For RP235xb, use:
 
 ```toml
 [dependencies]
-hasard-rp-hc05 = { version = "0.9", default-features = false, features = ["hal-hasard", "rp235xb"] }
-embassy-rp = { package = "hasard-rp", version = "0.2", features = ["rp235xb"] }
+hasard-rp-hc05 = { version = "0.3", default-features = false, features = ["rp235xb"] }
+hasard-rp = { version = "0.9", features = ["rp235xb"] }
 ```
 
-The HAL dependency is named `embassy-rp` above so application code can use the
-same import path for either backend. Follow the
-[Hasard Async guide](https://github.com/jorgeandrecastro/hasard-async) for
-board startup and executor setup.
-
-### Upstream Embassy on RP2040
-
-Disable the default Hasard feature and select the upstream HAL and chip in
-both dependencies:
-
-```toml
-[dependencies]
-hasard-rp-hc05 = { version = "0.2", default-features = false, features = ["hal-upstream", "rp2040"] }
-embassy-rp = { version = "0.10", features = ["rp2040"] }
-```
-
-For upstream Embassy on RP235xa or RP235xb, replace `rp2040` in both feature
-lists with `rp235xa` or `rp235xb`, respectively. Select exactly one HAL and one
-chip. The Hasard HAL supports RP235x only.
+Select exactly one chip (`rp235xa` or `rp235xb`) in both dependencies.
+Follow the [Hasard Async guide](https://github.com/jorgeandrecastro/hasard-async)
+for board startup and executor setup.
 
 ## Quick start
 
-Once your HAL has initialized an async UART at the HC-05's configured baud
+Once `hasard-rp` has initialized an async UART at the HC-05's configured baud
 rate, create the driver and send a line:
 
 ```rust,ignore
@@ -100,11 +83,12 @@ bluetooth.send_line("Hello from Rust!").await?;
 To monitor the hardware connection state, pass an input configured for the
 HC-05 `STATE` output instead of `None`.
 
-## Complete Embassy example
+## Complete Hasard example
 
-This example shows the full UART setup for an RP2040 Embassy application. It
-assumes the dependencies shown in [Upstream Embassy on RP2040](#upstream-embassy-on-rp2040)
-and that the project already has a working Embassy executor and panic handler.
+This example shows the full UART setup for an RP235x Hasard application. It
+assumes the dependencies shown above, plus `hasard-executor` with the
+`platform-riscv32` and `executor-thread` features, and that the project
+already has a working Hasard executor and panic handler.
 Connect the HC-05 to UART0 on GP0/GP1 and send `PING` followed by Enter from a
 Bluetooth serial-terminal app; the board replies with `PONG`.
 
@@ -112,19 +96,22 @@ Bluetooth serial-terminal app; the board replies with `PONG`.
 #![no_std]
 #![no_main]
 
-use embassy_executor::Spawner;
-use embassy_rp::bind_interrupts;
-use embassy_rp::peripherals::UART0;
-use embassy_rp::uart::{Config as UartConfig, InterruptHandler, Uart};
+use hasard_executor::Spawner;
+use hasard_rp::bind_interrupts;
+use hasard_rp::dma;
+use hasard_rp::peripherals::{DMA_CH0, DMA_CH1, UART0};
+use hasard_rp::uart::{Config as UartConfig, InterruptHandler, Uart};
 use hasard_rp_hc05::BluetoothHandler;
 
 bind_interrupts!(struct Irqs {
-    UART0_IRQ => InterruptHandler<UART0>;
+    UART0_IRQ => InterruptHandler<UART0>,
+    DMA_IRQ_0 => dma::InterruptHandler<DMA_CH0>,
+    DMA_IRQ_1 => dma::InterruptHandler<DMA_CH1>,
 });
 
-#[embassy_executor::main]
+#[hasard_executor::main]
 async fn main(_spawner: Spawner) {
-    let peripherals = embassy_rp::init(Default::default());
+    let peripherals = hasard_rp::init(Default::default());
 
     let mut uart_config = UartConfig::default();
     uart_config.baudrate = 9_600;
@@ -133,9 +120,9 @@ async fn main(_spawner: Spawner) {
         peripherals.UART0,
         peripherals.PIN_0, // UART TX -> HC-05 RXD
         peripherals.PIN_1, // UART RX <- HC-05 TXD
-        Irqs,
         peripherals.DMA_CH0,
         peripherals.DMA_CH1,
+        Irqs,
         uart_config,
     );
 
@@ -182,39 +169,33 @@ Use a sufficiently large buffer or consume the remaining bytes before reading
 the next command.
 
 All I/O methods return `Result<_, BluetoothError>`. The error currently wraps
-the UART error reported by the selected HAL.
+the UART error reported by the Hasard HAL.
 
 ## Features
 
 | Feature | Purpose |
 |---|---|
-| `hal-hasard` | Use the Hasard HAL (RP235x only). |
-| `hal-upstream` | Use upstream `embassy-rp`. |
-| `rp2040` | Select the RP2040 chip for upstream Embassy. |
-| `rp235xa` | Select the RP235xa chip. |
+| `rp235xa` | Select the RP235xa chip (default). |
 | `rp235xb` | Select the RP235xb chip. |
 | `rp235x` | Alias for `rp235xa`. |
 
-The default features are `hal-hasard` and `rp235xa`. Exactly one HAL and one
-chip must be selected. Do not mix types from the two HALs in one application.
+Exactly one chip must be selected.
 
 ## Compatibility
 
 | Component | Version / support |
 |---|---|
-| `hasard-rp` | `0.2` (RP235x RISC-V) |
-| `embassy-rp` | `0.10` (RP2040 / RP235x) |
+| `hasard-rp` | `0.9` (RP235x RISC-V) |
 | Rust edition | 2024 |
 | Standard library | Not required (`no_std`) |
 
 ## Dev tools
 
 ```bash
-cargo doc --no-deps --no-default-features --features "hal-hasard,rp235xa" --target riscv32imac-unknown-none-elf
+cargo doc --no-deps --no-default-features --features "rp235xa" --target riscv32imac-unknown-none-elf
 cargo publish --dry-run
 cargo publish
-
-``
+```
 
 ## License
 
